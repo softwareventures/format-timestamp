@@ -26,6 +26,12 @@ export function timestampTemplate(
     return timestamp => concatMap(texts, (text, i) => [text, formatters[i]?.(timestamp)]).join("");
 }
 
+function floorMilliseconds(seconds: number): number {
+    // Multiplying 1.001 by 1000 gives 1000.9999999999999. Compare in seconds instead.
+    const nearest = Math.round(seconds * 1000);
+    return nearest / 1000 > seconds ? nearest - 1 : nearest;
+}
+
 /** Constructs a function that converts a {@link Timestamp} to the device's
  * local timezone and then formats the Timestamp using the specified template.
  *
@@ -43,19 +49,22 @@ export function deviceLocalTimestampTemplate(
 ): TimestampFormatter {
     return timestamp => {
         const {year, month, day, hours, minutes} = timestamp;
-        const seconds = Math.floor(timestamp.seconds);
-        const ms = (timestamp.seconds - seconds) * 1000;
         const jsDate = new JsDate();
         jsDate.setUTCFullYear(year, month - 1, day);
-        jsDate.setUTCHours(hours, minutes, seconds, ms);
-        const local = normalize({
+        jsDate.setUTCHours(hours, minutes, 0, floorMilliseconds(timestamp.seconds));
+        // Normalizing fractional seconds via the reference epoch can lose precision.
+        const localMinute = normalize({
             year: jsDate.getFullYear(),
             month: jsDate.getMonth() + 1,
             day: jsDate.getDate(),
             hours: jsDate.getHours(),
             minutes: jsDate.getMinutes(),
-            seconds: jsDate.getSeconds() + jsDate.getMilliseconds() / 1000
+            seconds: 0
         });
+        const local = {
+            ...localMinute,
+            seconds: (jsDate.getSeconds() * 1000 + jsDate.getMilliseconds()) / 1000
+        };
         return concatMap(texts, (text, i) => [text, formatters[i]?.(local)]).join("");
     };
 }
@@ -178,7 +187,7 @@ export function floorSeconds2(timestamp: {readonly seconds: number}): string {
 /** Rounds the seconds portion of the specified {@link Timestamp} down to the
  * next lower millisecond, and formats the result as a 2.3-digit string. */
 export function secondsMs(timestamp: {readonly seconds: number}): string {
-    const s = String(Math.floor(timestamp.seconds * 1000)).padStart(5, "0");
+    const s = String(floorMilliseconds(timestamp.seconds)).padStart(5, "0");
     return `${s.substr(0, 2)}.${s.substr(2)}`;
 }
 
